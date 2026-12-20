@@ -4,15 +4,20 @@
 #include <vector>
 
 // ---------------------------------------------------------------------------
-// The scene: a list of spheres. The camera sits at (0,0,0) and looks
-// down the -Z axis (same convention as OpenGL / GLM), so objects need a
-// negative Z to be in front of it.
+// The scene. The camera sits at (0,0,0) and looks down the -Z axis (same
+// convention as OpenGL / GLM), so objects need a negative Z to be in front.
 // ---------------------------------------------------------------------------
 static std::vector<Sphere> g_spheres = {
-    { glm::vec3(0.0f, 0.0f, -5.0f), 1.0f, glm::vec3(1.0f, 0.2f, 0.2f), 32.0f }, // red
+    //  center                        radius  color                           shininess
+    { glm::vec3( 0.0f, 0.0f, -5.0f), 1.0f, glm::vec3(1.0f, 0.2f, 0.2f), 32.0f  }, // red, middle
+    { glm::vec3(-2.2f,-0.4f, -6.0f), 0.6f, glm::vec3(0.2f, 0.8f, 0.3f), 8.0f   }, // green, left
+    { glm::vec3( 2.0f,-0.3f, -4.5f), 0.7f, glm::vec3(0.2f, 0.4f, 1.0f), 128.0f }, // blue, right
 };
 
-// One light, up and to the left of the sphere.
+// The floor: y = -1, so the red sphere (radius 1 at y = 0) sits on it.
+static Plane g_floor = { -1.0f, glm::vec3(0.9f), glm::vec3(0.3f), 16.0f };
+
+// One light, up and to the left.
 static RTLight g_rt_light = { glm::vec3(-3.0f, 3.0f, -2.0f), glm::vec3(1.0f) };
 
 // How much light reaches surfaces from "everywhere" (the ambient term).
@@ -40,6 +45,77 @@ static float intersect_sphere(const Ray& ray, const Sphere& s) {
     return -1.0f;                    // the sphere is behind the camera
 }
 
+// Ray-plane intersection for the floor y = h.
+// The ray's height is origin.y + t * dir.y. Setting it equal to h gives
+//     t = (h - origin.y) / dir.y
+// If dir.y is (almost) 0 the ray is parallel to the floor and never hits it.
+static float intersect_plane(const Ray& ray, const Plane& p) {
+    if (fabsf(ray.dir.y) < 1e-6f) return -1.0f;
+    float t = (p.height - ray.origin.y) / ray.dir.y;
+    return (t > 0.001f) ? t : -1.0f; // a negative t means the floor is behind us
+}
+
+// Checkerboard: the floor is split into 1x1 squares. floor() gives the
+// square's integer x and z. If their sum is even we use color_a, else color_b.
+// (& 1 is used instead of % 2 because % gives -1 for negative odd numbers.)
+static glm::vec3 checker_color(const Plane& p, glm::vec3 point) {
+    int ix = (int)floorf(point.x);
+    int iz = (int)floorf(point.z);
+    return ((ix + iz) & 1) == 0 ? p.color_a : p.color_b;
+}
+
+// Tests the ray against every object and keeps the closest hit.
+// This is how a ray tracer solves visibility, instead of the z-buffer of hw4.
+// Returns true and fills 'hit' if something was hit.
+static bool find_closest_hit(const Ray& ray, HitInfo& hit) {
+    hit.t = 1e30f;
+    bool found = false;
+
+    for (const Sphere& s : g_spheres) {
+        float t = intersect_sphere(ray, s);
+        if (t > 0.0f && t < hit.t) {
+            hit.t = t;
+            hit.point = ray.origin + t * ray.dir;
+            hit.normal = glm::normalize(hit.point - s.center); // center -> point
+            hit.color = s.color;
+            hit.shininess = s.shininess;
+            found = true;
+        }
+    }
+
+    float t = intersect_plane(ray, g_floor);
+    if (t > 0.0f && t < hit.t) {
+        hit.t = t;
+        hit.point = ray.origin + t * ray.dir;
+        hit.normal = glm::vec3(0.0f, 1.0f, 0.0f); // the floor always faces up
+        hit.color = checker_color(g_floor, hit.point);
+        hit.shininess = g_floor.shininess;
+        found = true;
+    }
+    return found;
+}
+
+// Phong lighting at a hit point (same formula as hw5).
+static glm::vec3 shade(const Ray& ray, const HitInfo& hit) {
+    glm::vec3 n = hit.normal;
+    glm::vec3 l = glm::normalize(g_rt_light.position - hit.point); // towards the light
+    glm::vec3 v = -ray.dir;                                        // towards the camera
+    glm::vec3 r = glm::reflect(-l, n);                             // mirrored light direction
+
+    // Ambient: a small constant so the dark side is not pure black.
+    glm::vec3 ambient = AMBIENT * hit.color;
+    // Diffuse (Lambert): brightest when the surface faces the light.
+    float diff = glm::max(glm::dot(n, l), 0.0f);
+    glm::vec3 diffuse = diff * hit.color * g_rt_light.color;
+    // Specular: a white highlight where the reflected light points at the camera.
+    float spec = 0.0f;
+    if (diff > 0.0f) // no highlight on the side facing away from the light
+        spec = powf(glm::max(glm::dot(r, v), 0.0f), hit.shininess);
+    glm::vec3 specular = SPECULAR_STRENGTH * spec * g_rt_light.color;
+
+    return ambient + diffuse + specular;
+}
+
 // Color of the sky when a ray hits nothing: white at the bottom,
 // light blue at the top, blended by the ray's Y direction.
 static glm::vec3 background(const Ray& ray) {
@@ -49,42 +125,9 @@ static glm::vec3 background(const Ray& ray) {
 
 // Follows one ray into the scene and returns the color it sees.
 static glm::vec3 trace(const Ray& ray) {
-    float closest_t = 1e30f;
-    const Sphere* hit = nullptr;
-    // Test every sphere and keep the closest hit. This is how a ray tracer
-    // solves visibility, instead of the z-buffer we used in hw4.
-    for (const Sphere& s : g_spheres) {
-        float t = intersect_sphere(ray, s);
-        if (t > 0.0f && t < closest_t) {
-            closest_t = t;
-            hit = &s;
-        }
-    }
-    if (!hit) return background(ray);
-
-    // --- Step 2: Phong lighting at the hit point ---
-    // The exact 3D point where the ray hits the sphere.
-    glm::vec3 p = ray.origin + closest_t * ray.dir;
-    // The sphere's normal is the direction from its center to the point.
-    // A ray tracer gets an exact normal for every pixel, so this is
-    // per-pixel (Phong) shading for free, without interpolating like hw5.
-    glm::vec3 n = glm::normalize(p - hit->center);
-    glm::vec3 l = glm::normalize(g_rt_light.position - p); // towards the light
-    glm::vec3 v = -ray.dir;                                // towards the camera
-    glm::vec3 r = glm::reflect(-l, n);                     // mirrored light direction
-
-    // Ambient: a small constant so the dark side is not pure black.
-    glm::vec3 ambient = AMBIENT * hit->color;
-    // Diffuse (Lambert): brightest when the surface faces the light.
-    float diff = glm::max(glm::dot(n, l), 0.0f);
-    glm::vec3 diffuse = diff * hit->color * g_rt_light.color;
-    // Specular: a white highlight where the reflected light points at the camera.
-    float spec = 0.0f;
-    if (diff > 0.0f) // no highlight on the side facing away from the light
-        spec = powf(glm::max(glm::dot(r, v), 0.0f), hit->shininess);
-    glm::vec3 specular = SPECULAR_STRENGTH * spec * g_rt_light.color;
-
-    return ambient + diffuse + specular;
+    HitInfo hit;
+    if (!find_closest_hit(ray, hit)) return background(ray);
+    return shade(ray, hit);
 }
 
 // Converts a 0..1 float color into a 32-bit framebuffer pixel.

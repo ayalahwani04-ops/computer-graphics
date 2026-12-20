@@ -18,10 +18,30 @@ struct Sphere {
     float shininess;
 };
 
+// An infinite flat floor: all points with y = height.
+// It is drawn as a checkerboard of two colors.
+struct Plane {
+    float height;
+    glm::vec3 color_a;
+    glm::vec3 color_b;
+    float shininess;
+};
+
 // A point light, like in hw5: a position and an intensity per color.
 struct RTLight {
     glm::vec3 position;
     glm::vec3 color;
+};
+
+// Everything we need to know about the point where a ray hit something.
+// Spheres and the plane both fill in this same struct, so the lighting
+// code does not need to know which kind of object was hit.
+struct HitInfo {
+    float t;            // distance along the ray
+    glm::vec3 point;    // the 3D hit point
+    glm::vec3 normal;   // surface normal at that point (length 1)
+    glm::vec3 color;    // surface color at that point
+    float shininess;    // Phong exponent of the surface
 };
 
 // Draws the ray traced scene into 'buffer' (width x height pixels).

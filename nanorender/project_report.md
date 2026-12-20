@@ -1,0 +1,81 @@
+# Final Project: A Simple Ray Tracer
+
+## Overview
+In assignments 1 to 5 I built a **rasterizer**. It takes each triangle, projects it onto the screen, and fills the pixels it covers. In this project I add a second renderer to NanoRender, a **ray tracer**, which works the other way around. For each pixel it shoots a ray from the camera into the scene and asks: "what does this ray hit first?" A checkbox in the UI switches between the two renderers.
+
+## Step 1: Camera rays and ray-sphere intersection
+
+### Approach
+The ray tracer code lives in its own files, `src/raytracer.h` and `src/raytracer.cpp`, so it stays separate from the rasterizer.
+
+**Rays.** A ray has an origin $O$ and a unit direction $D$. Every point on it is $P(t) = O + tD$, for $t \ge 0$.
+
+**Generating a ray per pixel.** The camera sits at the origin and looks down $-Z$, like in GLM. For pixel $(x, y)$, I map its center to $u, v \in [-1, 1]$ (flipping $v$, because screen Y grows downward), and aim the ray at the point $(u \cdot aspect \cdot \tan(fov/2),\ v \cdot \tan(fov/2),\ -1)$ on an image plane one unit in front of the camera. The field of view is 60°, as in my hw3 perspective projection.
+
+**Ray-sphere intersection.** A point is on a sphere when $|P - C|^2 = r^2$. Substituting $P = O + tD$ gives a quadratic in $t$:
+
+$$t^2 + 2bt + c = 0, \quad b = (O - C)\cdot D, \quad c = |O - C|^2 - r^2$$
+
+If the discriminant $b^2 - c$ is negative, the ray misses. Otherwise the nearest hit is $t = -b - \sqrt{b^2 - c}$. I ignore hits with $t$ close to 0 or negative, because those are behind the camera.
+
+**Visibility.** The ray is tested against every sphere and only the smallest $t$ is kept. This replaces the z-buffer from hw4: the closest hit along the ray is automatically the visible surface.
+
+**Background.** Rays that hit nothing get a sky gradient blended by the ray's Y direction.
+
+**Speed.** The window is 1600×1200, which is almost 2 million rays per frame. To keep it interactive, `raytrace_render` has a `pixel_size` parameter. With `pixel_size = 2`, one ray colors a 2×2 block, so the work is divided by 4.
+
+### Result
+A red sphere at $(0, 0, -5)$ with radius 1, in front of the sky gradient. No lighting yet, so it looks like a flat disk.
+
+![Step 1: one sphere](./assets/project_step1_sphere.png)
+
+## Step 2: Phong lighting
+
+### Approach
+In step 1, every hit pixel got the same flat color. Now, when a ray hits a sphere, I compute the lighting at the exact hit point with the same **Phong reflection model** I used in hw5:
+
+1. **Hit point:** $P = O + tD$, using the $t$ found by the intersection test.
+2. **Normal:** for a sphere, the normal is the direction from the center to the point, $N = \frac{P - C}{|P - C|}$.
+3. **Vectors:** $L$ points from $P$ to the light, $V = -D$ points back to the camera, and $R = \text{reflect}(-L, N)$ is the light direction mirrored around the normal.
+4. **Color:**
+
+$$color = k_a \cdot c + \max(N \cdot L, 0) \cdot c + k_s \cdot \max(R \cdot V, 0)^{shininess}$$
+
+where $c$ is the sphere's color, $k_a = 0.1$ is the ambient strength and $k_s = 0.6$ is the specular strength. I skip the specular term when $N \cdot L \le 0$, so the side facing away from the light gets no highlight.
+
+The scene has one point light at $(-3, 3, -2)$, above and to the left of the sphere. The sphere's shininess is 32.
+
+**Ray tracing vs. my hw5 rasterizer.** In hw5, Phong shading needed vertex normals that were interpolated across each triangle with barycentric coordinates. Here, the sphere is a perfect mathematical shape, so every pixel gets its exact normal directly from the hit point. No interpolation is needed, and the edge of the sphere is perfectly round, not made of triangles.
+
+### Result
+The sphere now looks round and 3D: bright where it faces the light, dark on the far side, and with a small white highlight.
+
+![Step 2: Phong lighting](./assets/project_step2_phong.png)
+
+
+## Step 3: More objects and a floor plane
+
+### Approach
+**Several spheres.** The scene now has three spheres with different colors, sizes and shininess: red (32), green (8, a wide soft highlight) and blue (128, a small sharp highlight). This shows the effect of the Phong exponent side by side.
+
+**Ray-plane intersection.** The floor is the infinite plane $y = h$ with $h = -1$, so the red sphere (center $y = 0$, radius 1) rests on it. A point on the ray has height $O_y + t D_y$. Setting it equal to $h$ gives:
+
+$$t = \frac{h - O_y}{D_y}$$
+
+If $D_y \approx 0$, the ray is parallel to the floor and never hits it. If $t < 0$, the floor is behind the camera. The floor's normal is always $(0, 1, 0)$.
+
+**Checkerboard.** To show the floor's perspective, I color it as a checkerboard of 1×1 squares. For a hit point $P$, I compute $i_x = \lfloor P_x \rfloor$ and $i_z = \lfloor P_z \rfloor$. If $i_x + i_z$ is even, the square is light, otherwise dark. I use `& 1` instead of `% 2` because in C++ `-3 % 2` is `-1`, which would break the pattern for negative coordinates.
+
+**Code structure.** I added a `HitInfo` struct (distance, point, normal, color, shininess) and split the tracing into:
+- `find_closest_hit()`: tests the ray against all spheres and the floor, and keeps the smallest $t$.
+- `shade()`: the Phong lighting from step 2, now reading from `HitInfo`, so it works for any kind of object.
+- `trace()`: calls the two above, or returns the sky color.
+
+### Result
+Three spheres stand on a checkerboard floor that stretches to the horizon.
+
+![Step 3: spheres and floor](./assets/project_step3_scene.png)
+
+**Observation: aliasing.** Far away, the checkerboard turns into a noisy, wavy pattern (moiré). The squares become smaller than a pixel there, and since each pixel samples the scene with a single ray, it "randomly" lands on a light or dark square. This is the same aliasing problem as the jagged lines in hw1. The usual fix is to shoot several rays per pixel and average them (supersampling).
+
+**Missing yet:** the spheres seem to float, because there are no shadows. That's the next step.
