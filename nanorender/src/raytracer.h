@@ -16,6 +16,7 @@ struct Sphere {
     float radius;
     glm::vec3 color;
     float shininess;
+    float reflectivity; // 0 = not a mirror at all, 1 = perfect mirror
 };
 
 // An infinite flat floor: all points with y = height.
@@ -25,6 +26,7 @@ struct Plane {
     glm::vec3 color_a;
     glm::vec3 color_b;
     float shininess;
+    float reflectivity; // 0 = not a mirror at all, 1 = perfect mirror
 };
 
 // A point light, like in hw5: a position and an intensity per color.
@@ -42,6 +44,7 @@ struct HitInfo {
     glm::vec3 normal;   // surface normal at that point (length 1)
     glm::vec3 color;    // surface color at that point
     float shininess;    // Phong exponent of the surface
+    float reflectivity; // how much of a mirror the surface is (0..1)
 };
 
 // Draws the ray traced scene into 'buffer' (width x height pixels).

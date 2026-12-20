@@ -8,14 +8,14 @@
 // convention as OpenGL / GLM), so objects need a negative Z to be in front.
 // ---------------------------------------------------------------------------
 static std::vector<Sphere> g_spheres = {
-    //  center                        radius  color                           shininess
-    { glm::vec3( 0.0f, 0.0f, -5.0f), 1.0f, glm::vec3(1.0f, 0.2f, 0.2f), 32.0f  }, // red, middle
-    { glm::vec3(-2.2f,-0.4f, -6.0f), 0.6f, glm::vec3(0.2f, 0.8f, 0.3f), 8.0f   }, // green, left
-    { glm::vec3( 2.0f,-0.3f, -4.5f), 0.7f, glm::vec3(0.2f, 0.4f, 1.0f), 128.0f }, // blue, right
+    //  center                        radius  color                           shininess reflectivity
+    { glm::vec3( 0.0f, 0.0f, -5.0f), 1.0f, glm::vec3(1.0f, 0.2f, 0.2f), 32.0f,  0.4f }, // red, middle
+    { glm::vec3(-2.2f,-0.4f, -6.0f), 0.6f, glm::vec3(0.2f, 0.8f, 0.3f), 8.0f,   0.0f }, // green, left (matte)
+    { glm::vec3( 2.0f,-0.3f, -4.5f), 0.7f, glm::vec3(0.2f, 0.4f, 1.0f), 128.0f, 0.7f }, // blue, right (shiny mirror)
 };
 
 // The floor: y = -1, so the red sphere (radius 1 at y = 0) sits on it.
-static Plane g_floor = { -1.0f, glm::vec3(0.9f), glm::vec3(0.3f), 16.0f };
+static Plane g_floor = { -1.0f, glm::vec3(0.9f), glm::vec3(0.3f), 16.0f, 0.3f };
 
 // One light, up and to the left.
 static RTLight g_rt_light = { glm::vec3(-3.0f, 3.0f, -2.0f), glm::vec3(1.0f) };
@@ -24,6 +24,9 @@ static RTLight g_rt_light = { glm::vec3(-3.0f, 3.0f, -2.0f), glm::vec3(1.0f) };
 static const float AMBIENT = 0.1f;
 // How strong the white specular highlight is.
 static const float SPECULAR_STRENGTH = 0.6f;
+// How many times a ray may bounce between mirrors. Without a limit, two
+// mirrors facing each other would make trace() call itself forever.
+static const int MAX_DEPTH = 3;
 
 // Ray-sphere intersection.
 // A point P is on the sphere when |P - center|^2 = radius^2.
@@ -79,6 +82,7 @@ static bool find_closest_hit(const Ray& ray, HitInfo& hit) {
             hit.normal = glm::normalize(hit.point - s.center); // center -> point
             hit.color = s.color;
             hit.shininess = s.shininess;
+            hit.reflectivity = s.reflectivity;
             found = true;
         }
     }
@@ -90,6 +94,7 @@ static bool find_closest_hit(const Ray& ray, HitInfo& hit) {
         hit.normal = glm::vec3(0.0f, 1.0f, 0.0f); // the floor always faces up
         hit.color = checker_color(g_floor, hit.point);
         hit.shininess = g_floor.shininess;
+        hit.reflectivity = g_floor.reflectivity;
         found = true;
     }
     return found;
@@ -143,10 +148,29 @@ static glm::vec3 background(const Ray& ray) {
 }
 
 // Follows one ray into the scene and returns the color it sees.
-static glm::vec3 trace(const Ray& ray) {
+// 'depth' is how many more bounces we are allowed (starts at MAX_DEPTH).
+static glm::vec3 trace(const Ray& ray, int depth) {
     HitInfo hit;
     if (!find_closest_hit(ray, hit)) return background(ray);
-    return shade(ray, hit);
+
+    // The surface's own color, with lighting and shadows (steps 2-4).
+    glm::vec3 local = shade(ray, hit);
+
+    // Step 5: reflections. Stop if the surface is not a mirror,
+    // or if we already bounced too many times.
+    if (hit.reflectivity <= 0.0f || depth <= 0)
+        return local;
+
+    // Mirror the incoming direction around the normal: R = D - 2(D.N)N.
+    // Then trace a new ray in that direction to see what the mirror shows.
+    // Like the shadow ray, it starts a tiny bit above the surface.
+    glm::vec3 refl_dir = glm::reflect(ray.dir, hit.normal);
+    Ray refl_ray = { hit.point + hit.normal * 0.001f, refl_dir };
+    glm::vec3 reflected = trace(refl_ray, depth - 1); // recursion!
+
+    // Blend: a reflectivity of 0.4 means 60% own color + 40% reflection.
+    float k = hit.reflectivity;
+    return (1.0f - k) * local + k * reflected;
 }
 
 // Converts a 0..1 float color into a 32-bit framebuffer pixel.
@@ -174,7 +198,7 @@ void raytrace_render(uint32_t* buffer, int width, int height, int pixel_size) {
             glm::vec3 dir(u * aspect * scale, v * scale, -1.0f);
             Ray ray = { cam_pos, glm::normalize(dir) };
 
-            uint32_t color = to_pixel(trace(ray));
+            uint32_t color = to_pixel(trace(ray, MAX_DEPTH));
 
             // Fill the whole pixel_size x pixel_size block with this color.
             for (int dy = 0; dy < pixel_size && y + dy < height; dy++)
@@ -183,4 +207,3 @@ void raytrace_render(uint32_t* buffer, int width, int height, int pixel_size) {
         }
     }
 }
-

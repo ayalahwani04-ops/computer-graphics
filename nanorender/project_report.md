@@ -79,3 +79,56 @@ Three spheres stand on a checkerboard floor that stretches to the horizon.
 **Observation: aliasing.** Far away, the checkerboard turns into a noisy, wavy pattern (moiré). The squares become smaller than a pixel there, and since each pixel samples the scene with a single ray, it "randomly" lands on a light or dark square. This is the same aliasing problem as the jagged lines in hw1. The usual fix is to shoot several rays per pixel and average them (supersampling).
 
 **Missing yet:** the spheres seem to float, because there are no shadows. That's the next step.
+
+## Step 4: Hard shadows
+
+### Approach
+In step 3 the spheres seemed to float, because every point facing the light was lit, even if another object stood in the way. Ray tracing handles shadows naturally: to know whether a point can "see" the light, I shoot a second ray from that point towards the light. This is called a **shadow ray**.
+
+For a hit point $P$ with normal $N$ and light position $L_{pos}$:
+
+1. $d = |L_{pos} - P|$ is the distance to the light.
+2. The shadow ray starts at $P + \varepsilon N$ and goes in the direction $\frac{L_{pos} - P}{d}$.
+3. I reuse `find_closest_hit()` from step 3. If the ray hits any object with $t < d$, that object is between the point and the light, so the point is **in shadow**.
+4. A point in shadow gets only the ambient term. The diffuse and specular terms need direct light, so they are skipped.
+
+**Why the small offset $\varepsilon$?** Because of floating-point rounding, the computed hit point can end up slightly *inside* the surface. A shadow ray starting there would immediately hit the same surface and wrongly mark the point as shadowed. That creates random black dots, known as **shadow acne**. Moving the start point $\varepsilon = 0.001$ along the normal avoids this.
+
+**Why check $t < d$?** An object *behind* the light, farther away than $d$, must not cast a shadow.
+
+**Rasterizer comparison.** My hw5 rasterizer has no shadows at all. A triangle is shaded only with its own normal and the light position, and it doesn't know about the other triangles. Adding shadows to a rasterizer needs an extra technique such as a shadow map, which renders the scene a second time from the light's point of view. In the ray tracer it's just one more ray per pixel, using the intersection code I already had.
+
+**Cost.** Every pixel that hits an object now traces 2 rays instead of 1, and each ray is tested against every object.
+
+### Result
+Each sphere now casts a dark shadow on the floor, away from the light, which sits up and to the left. The spheres look like they stand on the floor. The shadows have sharp edges ("hard shadows") because the light is a single point.
+
+![Step 4: shadows](./assets/project_step4_shadows.png)
+
+## Step 5: Reflections (recursive ray tracing)
+
+### Approach
+Every surface now has a **reflectivity** $k \in [0, 1]$, where 0 means not a mirror and 1 means a perfect mirror. I chose: green 0 (matte), red 0.4, blue 0.7 (almost a mirror ball) and the floor 0.3 (like polished tiles).
+
+When a ray hits a reflective surface, I compute the **reflected direction** by mirroring the incoming direction $D$ around the normal $N$:
+
+$$R = D - 2(D \cdot N)N$$
+
+(this is what `glm::reflect` does). Then I trace a **new ray** from the hit point in direction $R$, to find out what the mirror "sees". The final color blends the surface's own lit color with the reflected color:
+
+$$color = (1 - k) \cdot local + k \cdot reflected$$
+
+**Recursion.** To get the reflected color I call `trace()` again, from inside `trace()`. The reflected ray can hit another mirror, which shoots another reflected ray, and so on. This is why ray tracing is called a *recursive* algorithm.
+
+**Stopping the recursion.** Two mirrors facing each other would bounce a ray forever. So `trace()` has a `depth` parameter. It starts at `MAX_DEPTH = 3` and goes down by 1 at each bounce. At depth 0, I return only the local color. The recursion also stops early on surfaces with $k = 0$, which saves time.
+
+**Offset again.** Like the shadow ray in step 4, the reflected ray starts at $P + \varepsilon N$, so it doesn't hit the surface it starts from.
+
+**Rasterizer comparison.** A rasterizer draws each triangle independently, so it can't show other objects inside a mirror. Games fake this with tricks such as environment maps or screen-space reflections. In a ray tracer, correct reflections (even reflections of reflections) come from just one extra recursive call.
+
+**Cost.** In the worst case, one pixel now traces up to $1 + 3 = 4$ "camera/reflection" rays, plus one shadow ray per hit. It's still fast enough for this small scene at `pixel_size = 2`.
+
+### Result
+The floor reflects the spheres upside-down. The blue sphere works like a mirror ball and shows the floor, the sky and the red sphere. The red sphere also shows a dimmer reflection of the blue one. The green sphere has reflectivity 0, so it stays matte, for comparison.
+
+![Step 5: reflections](./assets/project_step5_reflections.png)
