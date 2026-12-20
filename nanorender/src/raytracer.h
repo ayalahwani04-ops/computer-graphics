@@ -10,9 +10,17 @@ struct Ray {
 };
 
 // A sphere is a center point and a radius. 'color' is RGB in 0..1.
+// 'shininess' is the Phong exponent: bigger = smaller, sharper highlight.
 struct Sphere {
     glm::vec3 center;
     float radius;
+    glm::vec3 color;
+    float shininess;
+};
+
+// A point light, like in hw5: a position and an intensity per color.
+struct RTLight {
+    glm::vec3 position;
     glm::vec3 color;
 };
 
