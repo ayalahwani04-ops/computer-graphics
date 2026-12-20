@@ -95,6 +95,20 @@ static bool find_closest_hit(const Ray& ray, HitInfo& hit) {
     return found;
 }
 
+// Shadow test: is there any object between 'point' and the light?
+// We shoot a second ray (a "shadow ray") from the point towards the light.
+// If it hits something closer than the light, the light is blocked.
+static bool in_shadow(glm::vec3 point, glm::vec3 normal) {
+    glm::vec3 to_light = g_rt_light.position - point;
+    float light_dist = glm::length(to_light);
+    // Start the ray a tiny bit above the surface. Without this, rounding
+    // errors make the ray hit the surface it starts on, and we get random
+    // black dots all over the objects ("shadow acne").
+    Ray shadow_ray = { point + normal * 0.001f, to_light / light_dist };
+    HitInfo blocker;
+    return find_closest_hit(shadow_ray, blocker) && blocker.t < light_dist;
+}
+
 // Phong lighting at a hit point (same formula as hw5).
 static glm::vec3 shade(const Ray& ray, const HitInfo& hit) {
     glm::vec3 n = hit.normal;
@@ -104,6 +118,11 @@ static glm::vec3 shade(const Ray& ray, const HitInfo& hit) {
 
     // Ambient: a small constant so the dark side is not pure black.
     glm::vec3 ambient = AMBIENT * hit.color;
+
+    // Step 4: if the light is blocked, only the ambient light reaches here.
+    if (in_shadow(hit.point, n))
+        return ambient;
+
     // Diffuse (Lambert): brightest when the surface faces the light.
     float diff = glm::max(glm::dot(n, l), 0.0f);
     glm::vec3 diffuse = diff * hit.color * g_rt_light.color;
@@ -164,3 +183,4 @@ void raytrace_render(uint32_t* buffer, int width, int height, int pixel_size) {
         }
     }
 }
+
