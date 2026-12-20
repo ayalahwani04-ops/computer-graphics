@@ -15,6 +15,7 @@ extern "C" {
 }
 #include "ui_bridge.h"
 #include "ui_renderer.h"
+#include "raytracer.h"
 struct PointLight {
     glm::vec3 position;
     glm::vec3 ambient;
@@ -65,6 +66,7 @@ static float light_x = 2.0f, light_y = 2.0f, light_z = 2.0f;
 static int show_phong = 0;
 static int show_flat_shading = 0;
 static int show_specular = 0;
+static int show_raytracer = 0;
 static bool drawing_line = false;
 static int line_start_x = 0, line_start_y = 0;
 void draw_line(int x0, int y0, int x1, int y1, uint32_t color) {
@@ -696,6 +698,8 @@ if (c.w > 0 && tip.w > 0)
       char mesh_info[64];
       snprintf(mesh_info, sizeof(mesh_info), "Vertices: %zu  Faces: %zu", g_vertices.size(), g_faces.size());
       mu_label(ctx, mesh_info);
+            mu_layout_row(ctx, 1, w1, 0);
+      mu_checkbox(ctx, "Ray Tracer", &show_raytracer);
       // checkbox
       mu_layout_row(ctx, 1, w1, 0);
       mu_checkbox(ctx, "mu_checkbox A (off)", &checkbox_a);
@@ -875,7 +879,8 @@ if (c.w > 0 && tip.w > 0)
       mfb_close(window);
       break;
     }
-
+        if (show_raytracer)
+      raytrace_render(g_buffer, WIDTH, HEIGHT, 2);
     // 4. UI Rendering
     renderer.render(ctx, g_buffer);
 

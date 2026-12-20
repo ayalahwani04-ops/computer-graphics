@@ -44,6 +44,8 @@ add_executable(minigui
     src/ui_renderer.cpp
     src/ui_renderer.h
     src/ui_bridge.h
+    src/raytracer.cpp
+    src/raytracer.h
 )
 
 target_link_libraries(minigui PRIVATE microui_lib minifb glm::glm)
