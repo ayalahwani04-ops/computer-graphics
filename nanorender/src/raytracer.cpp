@@ -2,6 +2,7 @@
 #include "MiniFB.h" // for MFB_RGB
 #include <cmath>
 #include <vector>
+#include <chrono> // to measure how long a frame takes
 
 // ---------------------------------------------------------------------------
 // The scene. The camera sits at (0,0,0) and looks down the -Z axis (same
@@ -24,9 +25,20 @@ static RTLight g_rt_light = { glm::vec3(-3.0f, 3.0f, -2.0f), glm::vec3(1.0f) };
 static const float AMBIENT = 0.1f;
 // How strong the white specular highlight is.
 static const float SPECULAR_STRENGTH = 0.6f;
-// How many times a ray may bounce between mirrors. Without a limit, two
-// mirrors facing each other would make trace() call itself forever.
-static const int MAX_DEPTH = 3;
+
+// Step 6: the settings the UI can change, with their starting values.
+// The order matches the fields in RTSettings (raytracer.h).
+RTSettings g_rt_settings = {
+    0.0f, 0.0f, 0.0f,    // camera position
+    -3.0f, 3.0f, -2.0f,  // light position
+    1, 1,                // shadows on, reflections on
+    3.0f,                // max depth: how many times a ray may bounce between
+                         // mirrors. Without a limit, two mirrors facing each
+                         // other would make trace() call itself forever.
+    0.7f, 0.3f,          // blue ball and floor reflectivity
+    2.0f,                // pixel size
+    0.0f                 // last frame time (filled in by raytrace_render)
+};
 
 // Ray-sphere intersection.
 // A point P is on the sphere when |P - center|^2 = radius^2.
@@ -125,7 +137,8 @@ static glm::vec3 shade(const Ray& ray, const HitInfo& hit) {
     glm::vec3 ambient = AMBIENT * hit.color;
 
     // Step 4: if the light is blocked, only the ambient light reaches here.
-    if (in_shadow(hit.point, n))
+    // Step 6: the UI can turn shadows off.
+    if (g_rt_settings.shadows && in_shadow(hit.point, n))
         return ambient;
 
     // Diffuse (Lambert): brightest when the surface faces the light.
@@ -148,7 +161,7 @@ static glm::vec3 background(const Ray& ray) {
 }
 
 // Follows one ray into the scene and returns the color it sees.
-// 'depth' is how many more bounces we are allowed (starts at MAX_DEPTH).
+// 'depth' is how many more bounces we are allowed (starts at the "Max bounces" slider value).
 static glm::vec3 trace(const Ray& ray, int depth) {
     HitInfo hit;
     if (!find_closest_hit(ray, hit)) return background(ray);
@@ -158,7 +171,8 @@ static glm::vec3 trace(const Ray& ray, int depth) {
 
     // Step 5: reflections. Stop if the surface is not a mirror,
     // or if we already bounced too many times.
-    if (hit.reflectivity <= 0.0f || depth <= 0)
+    // Step 6: the UI can turn reflections off.
+    if (!g_rt_settings.reflections || hit.reflectivity <= 0.0f || depth <= 0)
         return local;
 
     // Mirror the incoming direction around the normal: R = D - 2(D.N)N.
@@ -182,7 +196,17 @@ static uint32_t to_pixel(glm::vec3 c) {
 }
 
 void raytrace_render(uint32_t* buffer, int width, int height, int pixel_size) {
-    glm::vec3 cam_pos(0.0f, 0.0f, 0.0f);
+    // Start the stopwatch, to show the render time in the UI.
+    auto start = std::chrono::high_resolution_clock::now();
+
+    // Step 6: copy the current UI values into the scene before tracing.
+    if (pixel_size < 1) pixel_size = 1;
+    g_rt_light.position = glm::vec3(g_rt_settings.light_x, g_rt_settings.light_y, g_rt_settings.light_z);
+    g_spheres[2].reflectivity = g_rt_settings.ball_reflectivity; // [2] = the blue sphere
+    g_floor.reflectivity = g_rt_settings.floor_reflectivity;
+    int max_depth = (int)g_rt_settings.max_depth;
+
+    glm::vec3 cam_pos(g_rt_settings.cam_x, g_rt_settings.cam_y, g_rt_settings.cam_z);
     float fov = glm::radians(60.0f);            // vertical field of view
     float scale = tanf(fov * 0.5f);             // half-height of the image plane at distance 1
     float aspect = (float)width / (float)height;
@@ -198,7 +222,7 @@ void raytrace_render(uint32_t* buffer, int width, int height, int pixel_size) {
             glm::vec3 dir(u * aspect * scale, v * scale, -1.0f);
             Ray ray = { cam_pos, glm::normalize(dir) };
 
-            uint32_t color = to_pixel(trace(ray, MAX_DEPTH));
+            uint32_t color = to_pixel(trace(ray, max_depth));
 
             // Fill the whole pixel_size x pixel_size block with this color.
             for (int dy = 0; dy < pixel_size && y + dy < height; dy++)
@@ -206,4 +230,8 @@ void raytrace_render(uint32_t* buffer, int width, int height, int pixel_size) {
                     buffer[(y + dy) * width + (x + dx)] = color;
         }
     }
+
+    // Stop the stopwatch and save the time in milliseconds.
+    auto end = std::chrono::high_resolution_clock::now();
+    g_rt_settings.last_frame_ms = std::chrono::duration<float, std::milli>(end - start).count();
 }

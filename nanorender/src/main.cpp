@@ -820,6 +820,54 @@ if (c.w > 0 && tip.w > 0)
     }
 
     // --- Panel window ---
+        // --- Final project: Ray Tracer settings window ---
+    // Only shown while the "Ray Tracer" checkbox is ticked.
+    if (show_raytracer &&
+        mu_begin_window(ctx, "Ray Tracer", mu_rect(1180, 20, 400, 470))) {
+      int full[] = {-1};
+      int row[] = {110, -1}; // a label column, then a slider filling the rest
+
+      mu_layout_row(ctx, 1, full, 0);
+      mu_label(ctx, "-- Camera Position --");
+      mu_layout_row(ctx, 2, row, 0);
+      mu_label(ctx, "X"); mu_slider(ctx, &g_rt_settings.cam_x, -3.0f, 3.0f);
+      mu_label(ctx, "Y"); mu_slider(ctx, &g_rt_settings.cam_y, -0.5f, 3.0f);
+      mu_label(ctx, "Z"); mu_slider(ctx, &g_rt_settings.cam_z, -2.0f, 3.0f);
+
+      mu_layout_row(ctx, 1, full, 0);
+      mu_label(ctx, "-- Light Position --");
+      mu_layout_row(ctx, 2, row, 0);
+      mu_label(ctx, "X"); mu_slider(ctx, &g_rt_settings.light_x, -8.0f, 8.0f);
+      mu_label(ctx, "Y"); mu_slider(ctx, &g_rt_settings.light_y, 0.0f, 8.0f);
+      mu_label(ctx, "Z"); mu_slider(ctx, &g_rt_settings.light_z, -10.0f, 2.0f);
+
+      mu_layout_row(ctx, 1, full, 0);
+      mu_label(ctx, "-- Effects --");
+      mu_checkbox(ctx, "Shadows", &g_rt_settings.shadows);
+      mu_checkbox(ctx, "Reflections", &g_rt_settings.reflections);
+      mu_layout_row(ctx, 2, row, 0);
+      mu_label(ctx, "Max bounces");
+      mu_slider_ex(ctx, &g_rt_settings.max_depth, 0, 6, 1, "%.0f", MU_OPT_ALIGNCENTER);
+      mu_label(ctx, "Blue mirror");
+      mu_slider(ctx, &g_rt_settings.ball_reflectivity, 0.0f, 1.0f);
+      mu_label(ctx, "Floor mirror");
+      mu_slider(ctx, &g_rt_settings.floor_reflectivity, 0.0f, 1.0f);
+
+      mu_layout_row(ctx, 1, full, 0);
+      mu_label(ctx, "-- Speed --");
+      mu_layout_row(ctx, 2, row, 0);
+      mu_label(ctx, "Pixel size");
+      mu_slider_ex(ctx, &g_rt_settings.pixel_size, 1, 8, 1, "%.0f", MU_OPT_ALIGNCENTER);
+
+      mu_layout_row(ctx, 1, full, 0);
+      char time_text[64];
+      snprintf(time_text, sizeof(time_text), "Render time: %.1f ms", g_rt_settings.last_frame_ms);
+      mu_label(ctx, time_text);
+
+      mu_end_window(ctx);
+    }
+
+
     if (mu_begin_window(ctx, "Panel Demo", mu_rect(395, 20, 380, 200))) {
       int w2[] = {-1};
       mu_layout_row(ctx, 1, w2, 120);
@@ -880,7 +928,7 @@ if (c.w > 0 && tip.w > 0)
       break;
     }
         if (show_raytracer)
-      raytrace_render(g_buffer, WIDTH, HEIGHT, 2);
+            raytrace_render(g_buffer, WIDTH, HEIGHT, (int)g_rt_settings.pixel_size);
     // 4. UI Rendering
     renderer.render(ctx, g_buffer);
 

@@ -77,5 +77,9 @@ To keep the repository clean and the reports professional, follow these standard
 | **HW5: Lighting, Materials, and Shading** | [View Report](./nanorender/hw5_report.md) |
 
 
+
+| **Final Project: A Simple Ray Tracer** | [View Report](./nanorender/project_report.md) | 
+
+
 ---
 *Note: Please ensure all internal links remain functional as you add new folders.*

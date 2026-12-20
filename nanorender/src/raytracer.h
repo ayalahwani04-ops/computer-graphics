@@ -47,6 +47,25 @@ struct HitInfo {
     float reflectivity; // how much of a mirror the surface is (0..1)
 };
 
+// Settings that the UI can change while the program runs (step 6).
+// main.cpp passes pointers to these fields to MicroUI sliders/checkboxes,
+// like slider_val in hw1. Sliders work with float, checkboxes with int.
+struct RTSettings {
+    float cam_x, cam_y, cam_z;        // camera position
+    float light_x, light_y, light_z;  // light position
+    int shadows;                      // 1 = shadow rays on, 0 = off
+    int reflections;                  // 1 = reflection rays on, 0 = off
+    float max_depth;                  // max mirror bounces (used as int)
+    float ball_reflectivity;          // how much of a mirror the blue ball is
+    float floor_reflectivity;         // how much of a mirror the floor is
+    float pixel_size;                 // 1 = full quality, bigger = faster (used as int)
+    float last_frame_ms;              // measured render time, shown in the UI
+};
+
+// The one settings object. 'extern' means: it is defined in raytracer.cpp,
+// and other files (main.cpp) may use it.
+extern RTSettings g_rt_settings;
+
 // Draws the ray traced scene into 'buffer' (width x height pixels).
 // pixel_size = 1 traces one ray per pixel. pixel_size = 2 traces one ray
 // per 2x2 block of pixels, which is 4 times faster but looks blockier.
