@@ -132,3 +132,67 @@ $$color = (1 - k) \cdot local + k \cdot reflected$$
 The floor reflects the spheres upside-down. The blue sphere works like a mirror ball and shows the floor, the sky and the red sphere. The red sphere also shows a dimmer reflection of the blue one. The green sphere has reflectivity 0, so it stays matte, for comparison.
 
 ![Step 5: reflections](./assets/project_step5_reflections.png)
+
+## Step 6: Interactive controls
+
+### Approach
+Until now, every scene value was a constant in the code, so changing anything meant recompiling. In this step I connected the ray tracer to MicroUI, using the same idea as hw1 Part 5: **immediate-mode widgets don't store values themselves. They receive a pointer to my variable and change it directly.**
+
+I grouped all the adjustable values into one struct, `RTSettings`, with a single global instance, `g_rt_settings`. It's declared `extern` in `raytracer.h`, so `main.cpp` can reach it, and defined once in `raytracer.cpp` with the starting values. A new **"Ray Tracer" window** in `main.cpp` (visible only while the Ray Tracer checkbox is ticked) binds widgets to its fields, for example:
+
+```cpp
+mu_slider(ctx, &g_rt_settings.light_x, -8.0f, 8.0f);
+mu_checkbox(ctx, "Shadows", &g_rt_settings.shadows);
+```
+
+At the start of every frame, `raytrace_render()` copies these values into the scene: the light position, the camera position, and the reflectivity of the blue sphere and the floor. `shade()` and `trace()` check the Shadows and Reflections flags.
+
+The controls are:
+
+| Control | What it changes |
+| :--- | :--- |
+| Camera X / Y / Z | Where the rays start |
+| Light X / Y / Z | The light position. Shadows and highlights follow it live |
+| Shadows | Turns shadow rays (step 4) on or off |
+| Reflections | Turns reflection rays (step 5) on or off |
+| Max bounces | Recursion depth for reflections (0 to 6) |
+| Blue mirror / Floor mirror | Reflectivity $k$ of the blue sphere and of the floor |
+| Pixel size | 1 = one ray per pixel (best quality), up to 8 = one ray per 8×8 block (fastest) |
+
+`mu_slider` works with `float`, so Max bounces and Pixel size are stored as floats, moved in steps of 1, and converted to `int` when used. `mu_checkbox` works with `int`, so Shadows and Reflections are `int`s (0 or 1).
+
+**Render time.** `raytrace_render()` measures its own run time with `std::chrono` and stores it in `g_rt_settings.last_frame_ms`, which the window shows as text. I used it for the measurements below.
+
+### Result
+Moving the light slider makes the shadows swing around the spheres in real time. Raising "Blue mirror" to 1 turns the blue sphere into a perfect mirror ball.
+
+![Step 6: the Ray Tracer settings window](./assets/project_step6_ui.png)
+
+### Measurements
+Measured on my computer, Release build, window 1600×1200 (fill in from the "Render time" label):
+
+| Setting | Render time (ms) |
+| :--- | :--- |
+| Pixel size 1, shadows + reflections on | ___ |
+| Pixel size 2, shadows + reflections on | 71.3 |
+| Pixel size 4, shadows + reflections on | ___ |
+| Pixel size 2, shadows + reflections off | ___ |
+| Pixel size 2, max bounces 6 | ___ |
+
+Halving the pixel size multiplies the number of rays by 4, so the time should grow about 4×. Turning effects off removes the extra shadow and reflection rays.
+
+## Conclusion: Ray tracing vs. my rasterizer (hw1-hw5)
+
+| | Rasterizer (hw4-hw5) | Ray tracer (this project) |
+| :--- | :--- | :--- |
+| Main loop | For each **triangle**, find the pixels it covers | For each **pixel**, find the object its ray hits |
+| Visibility | Z-buffer | Closest hit $t$ along the ray |
+| Shapes | Triangles only, so spheres are approximations | Exact math shapes (perfectly round spheres, infinite plane) |
+| Normals | Interpolated from vertices | Exact, at the hit point |
+| Shadows | None (would need a shadow map) | One shadow ray per hit |
+| Reflections | None (would need tricks like environment maps) | One recursive ray per bounce |
+| Speed | Fast; cost grows with the number of triangles | Slower; cost grows with pixels × objects × bounces |
+
+**What I learned.** A ray tracer is shorter and closer to how light really behaves: shadows and reflections are just more rays, using the same intersection function. The price is speed. Every ray is tested against every object, so a real scene with millions of triangles would need an acceleration structure (such as a BVH), and real-time ray tracing needs special hardware. That's why games still mostly rasterize and add ray traced effects on top.
+
+**Possible improvements.** Anti-aliasing by shooting several rays per pixel (it would fix the moiré on the far checkerboard from step 3), soft shadows from an area light, refraction for glass spheres, and loading triangle meshes (like my hw2 OBJ loader) with ray-triangle intersection.
